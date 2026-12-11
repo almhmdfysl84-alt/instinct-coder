@@ -64,11 +64,7 @@ The [bill splitter](examples/bill-splitter/index.html) was built in a live OpenC
 
 An optional MCP stdio adapter lets MCP-compatible clients talk to Instinct through the existing local HTTP gateway, without replacing the WhatsApp session or original API endpoints.
 
-See [docs/MCP.md](docs/MCP.md) for setup and security guidance. Start it with:
-
-```sh
-INSTINCT_BRIDGE_KEY="<your-local-bridge-key>" node src/mcp-server.js
-```
+See [docs/MCP.md](docs/MCP.md) for setup and security guidance. Start Instinct Coder with `instinct-coder` first, then configure your MCP host to launch `node /absolute/path/to/instinct-coder/src/mcp-server.js`. The adapter reads the local key and discovers the active gateway through the private shared socket; no key needs to be copied into the MCP configuration.
 
 ## Disclaimer
 
