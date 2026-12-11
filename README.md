@@ -60,6 +60,16 @@ All three clients support up to four images per request, up to 8 MiB each and 15
 
 The [bill splitter](examples/bill-splitter/index.html) was built in a live OpenCode session using Instinct tool calls over WhatsApp.
 
+## Optional MCP integration
+
+An optional MCP stdio adapter lets MCP-compatible clients talk to Instinct through the existing local HTTP gateway, without replacing the WhatsApp session or original API endpoints.
+
+See [docs/MCP.md](docs/MCP.md) for setup and security guidance. Start it with:
+
+```sh
+INSTINCT_BRIDGE_KEY="<your-local-bridge-key>" node src/mcp-server.js
+```
+
 ## Disclaimer
 
 Instinct Coder is provided as is, without warranties. To the extent permitted by applicable law, its contributors disclaim liability for losses, damages, and account restrictions arising from its use. [Apache 2.0 license](LICENSE)
