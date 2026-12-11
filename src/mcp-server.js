@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { createConnection } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -12,7 +13,9 @@ const settingsPath = join(state, 'settings.json');
 const socketPath = join(state, '.bridge.sock');
 const model = 'instinct-whatsapp';
 const exec = promisify(execFile);
-const wacli = process.env.WACLI_BIN || resolve(state, '..', '..', '..', 'bin', 'wacli');
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const wacli = process.env.WACLI_BIN || join(root, 'bin', 'wacli');
+const store = join(state, 'whatsapp');
 const chat = process.env.INSTINCT_WHATSAPP_CHAT || '+16508702892';
 
 function send(message) { process.stdout.write(JSON.stringify(message) + '\n'); }
@@ -120,10 +123,12 @@ async function callTool(name, args = {}) {
   }
   if (name === 'read_instinct_chat') {
     const limit = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 20;
-    const { stdout } = await exec(wacli, ['--json', 'messages', 'list', '--chat', chat, '--limit', String(limit)],
+    const { stdout } = await exec(wacli, ['--json', '--store', store, 'messages', 'list', '--chat', chat, '--limit', String(limit)],
       { timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
     const page = JSON.parse(stdout);
-    const messages = (page?.data?.messages || page?.messages || []).map((m) => ({
+    if (page?.success !== true || !Array.isArray(page?.data?.messages))
+      throw new Error('wacli returned an unexpected messages list. Check the linked WhatsApp store and wacli version.');
+    const messages = page.data.messages.map((m) => ({
       fromMe: m.FromMe === true,
       timestamp: m.Timestamp || m.Time || null,
       text: typeof m.Text === 'string' ? m.Text : '',
@@ -133,12 +138,12 @@ async function callTool(name, args = {}) {
   if (name === 'send_instinct_message') {
     if (typeof args.message !== 'string' || !args.message.trim() || args.message.length > 30000)
       throw new Error('message must be a non-empty string up to 30000 characters.');
-    const { stdout } = await exec(wacli, ['--json', 'send', 'text', '--to', chat, '--no-preview', '--message', args.message.trim()],
+    const { stdout } = await exec(wacli, ['--json', '--store', store, 'send', 'text', '--to', chat, '--no-preview', '--message', args.message.trim()],
       { timeout: 30000, maxBuffer: 1024 * 1024 });
     const sent = JSON.parse(stdout);
-    if (sent?.success !== true || sent?.data?.sent !== true)
-      throw new Error('WhatsApp did not confirm that the message was sent.');
-    return { content: [{ type: 'text', text: 'Message sent to the linked Instinct WhatsApp chat.' }], isError: false };
+    if (sent?.success !== true || sent?.data?.sent !== true || typeof sent?.data?.id !== 'string')
+      throw new Error('WhatsApp did not confirm the message ID. Check the chat before retrying.');
+    return { content: [{ type: 'text', text: 'Message sent to the linked Instinct WhatsApp chat. Message ID: ' + sent.data.id }], isError: false };
   }
   if (name === 'ask_instinct') {
     if (typeof args.prompt !== 'string' || !args.prompt.trim() || args.prompt.length > 30000)
