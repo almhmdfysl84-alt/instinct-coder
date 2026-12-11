@@ -1,4 +1,7 @@
 import { createInterface } from 'node:readline';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { createConnection } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -9,6 +12,9 @@ const state = resolve(process.env.INSTINCT_CODER_STATE_DIR ||
 const settingsPath = join(state, 'settings.json');
 const socketPath = join(state, '.bridge.sock');
 const model = 'instinct-whatsapp';
+const exec = promisify(execFile);
+const wacli = process.env.WACLI_BIN || resolve(state, '..', '..', '..', 'bin', 'wacli');
+const chat = process.env.INSTINCT_WHATSAPP_CHAT || '+16508702892';
 
 function send(message) { process.stdout.write(JSON.stringify(message) + '\n'); }
 function result(id, value) { send({ jsonrpc: '2.0', id, result: value }); }
@@ -102,12 +108,38 @@ const tools = [
   { name: 'ask_instinct', description: 'Send a text task to Instinct through the existing WhatsApp bridge and wait for its reply.',
     inputSchema: { type: 'object', properties: { prompt: { type: 'string', minLength: 1, maxLength: 30000,
       description: 'The task or question to send to Instinct.' } }, required: ['prompt'], additionalProperties: false } },
+  { name: 'read_instinct_chat', description: 'Read recent messages in the linked Instinct WhatsApp conversation. Returns text messages only.',
+    inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } }, additionalProperties: false } },
+  { name: 'send_instinct_message', description: 'Send a plain text message to the linked Instinct WhatsApp conversation. Does not run local shell commands.',
+    inputSchema: { type: 'object', properties: { message: { type: 'string', minLength: 1, maxLength: 30000 } }, required: ['message'], additionalProperties: false } },
 ];
 
 async function callTool(name, args = {}) {
   if (name === 'check_instinct') {
     const data = await request('/models');
     return { content: [{ type: 'text', text: 'Instinct bridge is reachable. Model: ' + (data.data?.[0]?.id || 'unknown') }], isError: false };
+  }
+  if (name === 'read_instinct_chat') {
+    const limit = Number.isInteger(args.limit) ? Math.max(1, Math.min(50, args.limit)) : 20;
+    const { stdout } = await exec(wacli, ['--json', 'messages', 'list', '--chat', chat, '--limit', String(limit)],
+      { timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
+    const page = JSON.parse(stdout);
+    const messages = (page?.data?.messages || page?.messages || []).map((m) => ({
+      fromMe: m.FromMe === true,
+      timestamp: m.Timestamp || m.Time || null,
+      text: typeof m.Text === 'string' ? m.Text : '',
+    })).filter((m) => m.text);
+    return { content: [{ type: 'text', text: JSON.stringify(messages) }], isError: false };
+  }
+  if (name === 'send_instinct_message') {
+    if (typeof args.message !== 'string' || !args.message.trim() || args.message.length > 30000)
+      throw new Error('message must be a non-empty string up to 30000 characters.');
+    const { stdout } = await exec(wacli, ['--json', 'send', 'text', '--to', chat, '--no-preview', '--message', args.message.trim()],
+      { timeout: 30000, maxBuffer: 1024 * 1024 });
+    const sent = JSON.parse(stdout);
+    if (sent?.success !== true || sent?.data?.sent !== true)
+      throw new Error('WhatsApp did not confirm that the message was sent.');
+    return { content: [{ type: 'text', text: 'Message sent to the linked Instinct WhatsApp chat.' }], isError: false };
   }
   if (name === 'ask_instinct') {
     if (typeof args.prompt !== 'string' || !args.prompt.trim() || args.prompt.length > 30000)
