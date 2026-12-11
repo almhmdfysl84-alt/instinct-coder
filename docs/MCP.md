@@ -1,27 +1,32 @@
 # MCP server
 
-Instinct Coder includes an optional standalone MCP stdio adapter. It calls the existing local HTTP gateway and does not replace or modify the WhatsApp transport.
+Instinct Coder includes an optional MCP stdio adapter. It attaches to the existing shared local WhatsApp bridge and does not replace or modify the WhatsApp transport.
 
 ## Requirements
 - Node.js >= 22.9.0
 - Instinct Coder linked to WhatsApp using `instinct-coder setup`
-- The local HTTP gateway running
-- The local bridge key
+- An active Instinct Coder session with its shared WhatsApp bridge running
 
 ## Start
-Run in the same environment as the gateway:
+Start Instinct Coder with its normal launcher first:
 
 ```sh
-INSTINCT_BRIDGE_KEY="<64-character-key>" node src/mcp-server.js
+instinct-coder
 ```
 
-Optional gateway URL: `INSTINCT_BRIDGE_URL=http://127.0.0.1:8787/v1`.
+Then configure the MCP host to launch:
 
-Configure the MCP host to launch `node /absolute/path/to/instinct-coder/src/mcp-server.js` and pass `INSTINCT_BRIDGE_KEY` through its environment. The server uses MCP JSON-RPC over stdio.
+```sh
+node /absolute/path/to/instinct-coder/src/mcp-server.js
+```
+
+The MCP adapter reads the bridge key from the standard Instinct Coder settings file and discovers the active gateway port through the local `.bridge.sock` socket. It holds a socket lease for the lifetime of the MCP process so the shared gateway remains available while the MCP host is connected. Set `INSTINCT_CODER_STATE_DIR` or `XDG_STATE_HOME` only if Instinct Coder uses a non-default state directory.
+
+The server uses MCP JSON-RPC over stdio. It must run on the same machine and under the same user account as Instinct Coder.
 
 ## Tools
 - `check_instinct`: checks authenticated access to the local model endpoint.
 - `ask_instinct`: sends a text prompt through the existing chat-completions endpoint and waits for the WhatsApp reply.
 
 ## Security and limitations
-Keep the gateway bound to localhost; never expose port 8787 directly to the internet. Treat the bridge key as a password and never commit it. This initial adapter supports text only; image support and remote HTTPS access are not included.
+Keep the gateway bound to localhost and the rendezvous socket private; never expose the gateway directly to the internet. Treat the settings file as a secret because it contains the bridge key. This adapter supports text only; image support and remote HTTPS access are not included.
